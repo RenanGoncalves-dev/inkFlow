@@ -86,9 +86,10 @@ class _RgbColorPickerDialogState extends State<_RgbColorPickerDialog> {
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: StudioTheme.panel,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(6),
-        side: const BorderSide(color: StudioTheme.border),
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.zero,
+        side: BorderSide(color: StudioTheme.borderStrong),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 320),
@@ -105,8 +106,7 @@ class _RgbColorPickerDialogState extends State<_RgbColorPickerDialog> {
                     height: 28,
                     decoration: BoxDecoration(
                       color: _currentColor,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: StudioTheme.border),
+                      border: Border.all(color: StudioTheme.borderStrong),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -115,16 +115,22 @@ class _RgbColorPickerDialogState extends State<_RgbColorPickerDialog> {
                       controller: _hexController,
                       onChanged: _applyHex,
                       maxLength: 6,
-                      style: const TextStyle(fontSize: 13, letterSpacing: 1),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        letterSpacing: 1,
+                        fontFeatures: StudioTheme.tabularFigures,
+                      ),
                       decoration: const InputDecoration(
                         prefixText: '# ',
                         counterText: '',
                         isDense: true,
                         contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                         enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: StudioTheme.border),
+                          borderRadius: BorderRadius.zero,
+                          borderSide: BorderSide(color: StudioTheme.borderStrong),
                         ),
                         focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.zero,
                           borderSide: BorderSide(color: StudioTheme.accent),
                         ),
                       ),
@@ -159,15 +165,15 @@ class _RgbColorPickerDialogState extends State<_RgbColorPickerDialog> {
                 runSpacing: 6,
                 children: [
                   for (final c in widget.recentColors)
-                    GestureDetector(
+                    InkWell(
                       onTap: () => _setFromColor(c),
+                      borderRadius: BorderRadius.zero,
                       child: Container(
-                        width: 22,
-                        height: 22,
+                        width: 24,
+                        height: 24,
                         decoration: BoxDecoration(
                           color: c,
-                          borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: StudioTheme.border),
+                          border: Border.all(color: StudioTheme.borderStrong),
                         ),
                       ),
                     ),
@@ -185,7 +191,8 @@ class _RgbColorPickerDialogState extends State<_RgbColorPickerDialog> {
                   FilledButton(
                     style: FilledButton.styleFrom(
                       backgroundColor: StudioTheme.accent,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                      foregroundColor: StudioTheme.onAccent,
+                      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
                     ),
                     onPressed: () => Navigator.pop(context, _currentColor),
                     child: const Text('Aplicar'),
@@ -218,11 +225,15 @@ class _RgbColorPickerDialogState extends State<_RgbColorPickerDialog> {
           ),
         ),
         SizedBox(
-          width: 28,
+          width: 30,
           child: Text(
             '$value',
             textAlign: TextAlign.right,
-            style: const TextStyle(fontSize: 11, color: StudioTheme.textSecondary),
+            style: const TextStyle(
+              fontSize: 11,
+              color: StudioTheme.textSecondary,
+              fontFeatures: StudioTheme.tabularFigures,
+            ),
           ),
         ),
       ],

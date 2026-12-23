@@ -15,8 +15,10 @@ class PagesDrawer extends StatelessWidget {
       selector: (_, c) => (version: c.pagesVersion, activeIndex: c.activePageIndex),
       builder: (_, state, __) {
         final pages = controller.pages;
+        final pageCount = pages.length.toString().padLeft(2, '0');
+
         return Container(
-          width: 210,
+          width: 220,
           decoration: const BoxDecoration(
             color: StudioTheme.panel,
             border: Border(right: BorderSide(color: StudioTheme.border)),
@@ -31,17 +33,31 @@ class PagesDrawer extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Expanded(
+                    const Text(
+                      'PÁGINAS',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: StudioTheme.textSecondary,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: StudioTheme.borderStrong),
+                      ),
                       child: Text(
-                        'PÁGINAS',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                        pageCount,
+                        style: const TextStyle(
+                          fontSize: 10,
                           color: StudioTheme.textSecondary,
-                          letterSpacing: 0.8,
+                          fontFeatures: StudioTheme.tabularFigures,
                         ),
                       ),
                     ),
+                    const Spacer(),
                     IconButton(
                       tooltip: 'Duplicar Página',
                       padding: EdgeInsets.zero,
@@ -54,7 +70,7 @@ class PagesDrawer extends StatelessWidget {
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                       onPressed: controller.addPage,
-                      icon: const Icon(Icons.add, size: 18, color: StudioTheme.accent),
+                      icon: const Icon(Icons.add, size: 17, color: StudioTheme.accent),
                     ),
                   ],
                 ),
@@ -66,36 +82,58 @@ class PagesDrawer extends StatelessWidget {
                   itemBuilder: (context, index) {
                     final page = pages[index];
                     final isSelected = index == state.activeIndex;
+                    final folio = (index + 1).toString().padLeft(2, '0');
                     return InkWell(
                       onTap: () => controller.switchPage(index),
+                      borderRadius: BorderRadius.zero,
                       child: Container(
                         margin: const EdgeInsets.only(bottom: 4),
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? StudioTheme.accent.withValues(alpha: 0.14)
+                              ? StudioTheme.surfaceElevated
                               : StudioTheme.background,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: isSelected ? StudioTheme.accent : StudioTheme.border,
+                          border: Border(
+                            left: BorderSide(
+                              color: isSelected
+                                  ? StudioTheme.accent
+                                  : StudioTheme.border,
+                              width: isSelected ? 2 : 1,
+                            ),
+                            top: BorderSide(
+                              color: isSelected
+                                  ? StudioTheme.borderStrong
+                                  : StudioTheme.border,
+                            ),
+                            right: BorderSide(
+                              color: isSelected
+                                  ? StudioTheme.borderStrong
+                                  : StudioTheme.border,
+                            ),
+                            bottom: BorderSide(
+                              color: isSelected
+                                  ? StudioTheme.borderStrong
+                                  : StudioTheme.border,
+                            ),
                           ),
                         ),
                         child: Row(
                           children: [
                             Container(
-                              width: 20,
-                              height: 28,
+                              width: 22,
+                              height: 32,
                               decoration: BoxDecoration(
-                                color: Colors.white,
-                                border: Border.all(color: StudioTheme.border),
+                                color: StudioTheme.textPrimary,
+                                border: Border.all(color: StudioTheme.borderStrong),
                               ),
                               alignment: Alignment.center,
                               child: Text(
-                                '${index + 1}',
+                                folio,
                                 style: const TextStyle(
-                                  color: Colors.black87,
+                                  color: StudioTheme.background,
                                   fontSize: 10,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: StudioTheme.tabularFigures,
                                 ),
                               ),
                             ),
@@ -113,11 +151,19 @@ class PagesDrawer extends StatelessWidget {
                               ),
                             ),
                             if (pages.length > 1)
-                              InkWell(
-                                onTap: () => controller.deletePage(index),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(2),
-                                  child: Icon(Icons.close, size: 14),
+                              Tooltip(
+                                message: 'Remover Página',
+                                child: InkWell(
+                                  onTap: () => controller.deletePage(index),
+                                  borderRadius: BorderRadius.zero,
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(4),
+                                    child: Icon(
+                                      Icons.close,
+                                      size: 14,
+                                      color: StudioTheme.danger,
+                                    ),
+                                  ),
                                 ),
                               ),
                           ],
@@ -132,13 +178,9 @@ class PagesDrawer extends StatelessWidget {
                 child: SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: StudioTheme.border),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                    ),
                     onPressed: controller.addPage,
                     icon: const Icon(Icons.add, size: 16, color: StudioTheme.accent),
-                    label: const Text('Nova Página', style: TextStyle(fontSize: 12)),
+                    label: const Text('Nova Página'),
                   ),
                 ),
               ),

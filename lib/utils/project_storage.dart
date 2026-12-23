@@ -24,11 +24,12 @@ Future<void> showSaveProjectDialog(BuildContext context, StudioController contro
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: StudioTheme.panel,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(6),
-        side: const BorderSide(color: StudioTheme.border),
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.zero,
+        side: BorderSide(color: StudioTheme.borderStrong),
       ),
-      title: const Text('Salvar Projeto', style: TextStyle(fontSize: 15)),
+      title: const Text('Salvar Projeto', style: TextStyle(fontSize: 14)),
       content: TextField(
         controller: nameCtrl,
         autofocus: true,
@@ -40,7 +41,11 @@ Future<void> showSaveProjectDialog(BuildContext context, StudioController contro
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: StudioTheme.accent),
+          style: FilledButton.styleFrom(
+            backgroundColor: StudioTheme.accent,
+            foregroundColor: StudioTheme.onAccent,
+            shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+          ),
           onPressed: () => Navigator.pop(ctx, nameCtrl.text.trim()),
           child: const Text('Salvar'),
         ),
@@ -69,11 +74,12 @@ Future<void> showOpenProjectDialog(BuildContext context, StudioController contro
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: StudioTheme.panel,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(6),
-        side: const BorderSide(color: StudioTheme.border),
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.zero,
+        side: BorderSide(color: StudioTheme.borderStrong),
       ),
-      title: const Text('Abrir Projeto', style: TextStyle(fontSize: 15)),
+      title: const Text('Abrir Projeto', style: TextStyle(fontSize: 14)),
       content: SizedBox(
         width: 320,
         height: 240,

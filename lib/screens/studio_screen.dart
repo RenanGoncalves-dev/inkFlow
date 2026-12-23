@@ -7,10 +7,12 @@ import '../theme/studio_theme.dart';
 import '../utils/comic_exporter.dart';
 import '../utils/paper_scanner.dart';
 import '../utils/project_storage.dart';
+import '../widgets/crop_marks_frame.dart';
 import '../widgets/drawing_canvas.dart';
 import '../widgets/layers_panel.dart';
 import '../widgets/pages_drawer.dart';
 import '../widgets/rgb_color_picker.dart';
+import '../widgets/studio_status_bar.dart';
 import '../widgets/tool_rail.dart';
 
 class StudioScreen extends StatefulWidget {
@@ -21,8 +23,11 @@ class StudioScreen extends StatefulWidget {
 }
 
 class _StudioScreenState extends State<StudioScreen> {
+  static const double _compactBreakpoint = 840;
+  static const double _narrowTopBarBreakpoint = 720;
+
   bool _showPages = false;
-  bool _showLayers = true;
+  bool? _showLayersOverride;
 
   Future<void> _openColorPicker(StudioController controller) async {
     final c = await showRgbColorPicker(
@@ -43,6 +48,27 @@ class _StudioScreenState extends State<StudioScreen> {
     controller.addScannedLayer(image);
   }
 
+  void _togglePages(bool isCompact) {
+    setState(() {
+      _showPages = !_showPages;
+      if (isCompact && _showPages) _showLayersOverride = false;
+    });
+  }
+
+  void _toggleLayers(bool isCompact, bool currentlyOpen) {
+    setState(() {
+      _showLayersOverride = !currentlyOpen;
+      if (isCompact && (_showLayersOverride ?? false)) _showPages = false;
+    });
+  }
+
+  void _closeCompactDrawers() {
+    setState(() {
+      _showPages = false;
+      _showLayersOverride = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = context.read<StudioController>();
@@ -60,22 +86,66 @@ class _StudioScreenState extends State<StudioScreen> {
         autofocus: true,
         child: Scaffold(
           body: SafeArea(
-            child: Column(
-              children: [
-                _buildTopBar(controller),
-                Expanded(
-                  child: Row(
-                    children: [
-                      ToolRail(
-                        onOpenColorPicker: () => _openColorPicker(controller),
+            child: LayoutBuilder(
+              builder: (_, constraints) {
+                final isCompact = constraints.maxWidth < _compactBreakpoint;
+                final isNarrowBar = constraints.maxWidth < _narrowTopBarBreakpoint;
+                final showLayers = _showLayersOverride ?? !isCompact;
+
+                return Column(
+                  children: [
+                    _buildTopBar(
+                      controller,
+                      isCompact: isCompact,
+                      isNarrow: isNarrowBar,
+                      showLayers: showLayers,
+                    ),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          ToolRail(
+                            onOpenColorPicker: () => _openColorPicker(controller),
+                          ),
+                          if (!isCompact && _showPages) const PagesDrawer(),
+                          Expanded(
+                            child: isCompact
+                                ? Stack(
+                                    children: [
+                                      _buildCanvasArea(controller),
+                                      if (_showPages || showLayers)
+                                        Positioned.fill(
+                                          child: GestureDetector(
+                                            behavior: HitTestBehavior.opaque,
+                                            onTap: _closeCompactDrawers,
+                                            child: const ColoredBox(color: Color(0x99000000)),
+                                          ),
+                                        ),
+                                      if (_showPages)
+                                        const Positioned(
+                                          top: 0,
+                                          bottom: 0,
+                                          left: 0,
+                                          child: PagesDrawer(),
+                                        ),
+                                      if (showLayers)
+                                        const Positioned(
+                                          top: 0,
+                                          bottom: 0,
+                                          right: 0,
+                                          child: LayersPanel(),
+                                        ),
+                                    ],
+                                  )
+                                : _buildCanvasArea(controller),
+                          ),
+                          if (!isCompact && showLayers) const LayersPanel(),
+                        ],
                       ),
-                      if (_showPages) const PagesDrawer(),
-                      Expanded(child: _buildCanvasArea(controller)),
-                      if (_showLayers) const LayersPanel(),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                    const StudioStatusBar(),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -83,19 +153,53 @@ class _StudioScreenState extends State<StudioScreen> {
     );
   }
 
-  Widget _buildTopBar(StudioController controller) {
+  Widget _buildTopBar(
+    StudioController controller, {
+    required bool isCompact,
+    required bool isNarrow,
+    required bool showLayers,
+  }) {
     return Container(
       height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: EdgeInsets.symmetric(horizontal: isNarrow ? 6 : 10),
       decoration: const BoxDecoration(
         color: StudioTheme.panel,
         border: Border(bottom: BorderSide(color: StudioTheme.border)),
       ),
       child: Row(
         children: [
-          _topAction(Icons.collections_bookmark_outlined, 'Páginas',
-              active: _showPages, onTap: () => setState(() => _showPages = !_showPages)),
-          const SizedBox(width: 8),
+          if (!isNarrow) ...[
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(width: 6, height: 6, color: StudioTheme.accent),
+                const SizedBox(width: 6),
+                const Text(
+                  'inkFlow',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                    color: StudioTheme.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            Container(
+              width: 1,
+              height: 18,
+              margin: const EdgeInsets.symmetric(horizontal: 10),
+              color: StudioTheme.borderStrong,
+            ),
+          ],
+          _topAction(
+            Icons.collections_bookmark_outlined,
+            'Páginas',
+            active: _showPages,
+            compact: isNarrow,
+            onTap: () => _togglePages(isCompact),
+          ),
+          SizedBox(width: isNarrow ? 4 : 10),
           Expanded(
             child: Selector<StudioController, ({String title, bool canUndo, bool canRedo})>(
               selector: (_, c) => (
@@ -109,18 +213,26 @@ class _StudioScreenState extends State<StudioScreen> {
                     child: Text(
                       state.title,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: StudioTheme.textPrimary,
+                      ),
                     ),
                   ),
                   IconButton(
                     tooltip: 'Desfazer',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                     onPressed: state.canUndo ? controller.undo : null,
-                    icon: const Icon(Icons.undo, size: 18),
+                    icon: const Icon(Icons.undo, size: 17),
                   ),
                   IconButton(
                     tooltip: 'Refazer',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                     onPressed: state.canRedo ? controller.redo : null,
-                    icon: const Icon(Icons.redo, size: 18),
+                    icon: const Icon(Icons.redo, size: 17),
                   ),
                 ],
               ),
@@ -128,13 +240,16 @@ class _StudioScreenState extends State<StudioScreen> {
           ),
           IconButton(
             tooltip: 'Limpar Camada',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             onPressed: controller.clearActiveLayer,
-            icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+            icon: const Icon(Icons.delete_sweep_outlined, size: 17),
           ),
           PopupMenuButton<String>(
             tooltip: 'Projeto / Exportar',
-            color: StudioTheme.panel,
-            icon: const Icon(Icons.folder_outlined, size: 18),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            icon: const Icon(Icons.folder_outlined, size: 17),
             onSelected: (v) {
               if (v == 'save') showSaveProjectDialog(context, controller);
               if (v == 'open') showOpenProjectDialog(context, controller);
@@ -142,50 +257,86 @@ class _StudioScreenState extends State<StudioScreen> {
               if (v == 'pdf') exportComicPdf(context, controller.pages);
             },
             itemBuilder: (_) => const [
-              PopupMenuItem(value: 'save', child: Text('Salvar Projeto', style: TextStyle(fontSize: 13))),
-              PopupMenuItem(value: 'open', child: Text('Abrir Projeto', style: TextStyle(fontSize: 13))),
+              PopupMenuItem(
+                value: 'save',
+                child: Text('Salvar Projeto', style: TextStyle(fontSize: 12)),
+              ),
+              PopupMenuItem(
+                value: 'open',
+                child: Text('Abrir Projeto', style: TextStyle(fontSize: 12)),
+              ),
               PopupMenuDivider(),
-              PopupMenuItem(value: 'png', child: Text('Exportar Página (PNG)', style: TextStyle(fontSize: 13))),
-              PopupMenuItem(value: 'pdf', child: Text('Exportar Gibi (PDF)', style: TextStyle(fontSize: 13))),
+              PopupMenuItem(
+                value: 'png',
+                child: Text('Exportar Página (PNG)', style: TextStyle(fontSize: 12)),
+              ),
+              PopupMenuItem(
+                value: 'pdf',
+                child: Text('Exportar Gibi (PDF)', style: TextStyle(fontSize: 12)),
+              ),
             ],
           ),
-          _topAction(Icons.document_scanner_outlined, 'Scanner', onTap: () => _openScanner(controller)),
-          const SizedBox(width: 6),
-          _topAction(Icons.layers_outlined, 'Camadas',
-              active: _showLayers, onTap: () => setState(() => _showLayers = !_showLayers)),
+          if (!isNarrow) const SizedBox(width: 4),
+          _topAction(
+            Icons.document_scanner_outlined,
+            'Scanner',
+            compact: isNarrow,
+            onTap: () => _openScanner(controller),
+          ),
+          SizedBox(width: isNarrow ? 2 : 6),
+          _topAction(
+            Icons.layers_outlined,
+            'Camadas',
+            active: showLayers,
+            compact: isNarrow,
+            onTap: () => _toggleLayers(isCompact, showLayers),
+          ),
         ],
       ),
     );
   }
 
-  Widget _topAction(IconData icon, String label, {bool active = false, required VoidCallback onTap}) {
-    final color = active ? StudioTheme.accent : StudioTheme.textPrimary;
-    return InkWell(
+  Widget _topAction(
+    IconData icon,
+    String label, {
+    bool active = false,
+    bool compact = false,
+    required VoidCallback onTap,
+  }) {
+    final fg = active ? StudioTheme.accent : StudioTheme.textPrimary;
+    final button = InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.zero,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        height: 30,
+        constraints: BoxConstraints(minWidth: compact ? 34 : 0),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8),
         decoration: BoxDecoration(
-          color: active ? StudioTheme.accent.withValues(alpha: 0.14) : null,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: active ? StudioTheme.accent : StudioTheme.border),
+          color: active ? StudioTheme.surfaceElevated : Colors.transparent,
+          border: Border.all(
+            color: active ? StudioTheme.accent : StudioTheme.borderStrong,
+          ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15, color: color),
-            const SizedBox(width: 4),
-            Text(label, style: TextStyle(fontSize: 12, color: color)),
-          ],
-        ),
+        alignment: Alignment.center,
+        child: compact
+            ? Icon(icon, size: 16, color: fg)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15, color: fg),
+                  const SizedBox(width: 6),
+                  Text(label, style: TextStyle(fontSize: 11, color: fg)),
+                ],
+              ),
       ),
     );
+    return compact ? Tooltip(message: label, child: button) : button;
   }
 
   Widget _buildCanvasArea(StudioController controller) {
     return Stack(
       children: [
-        Container(
+        ColoredBox(
           color: StudioTheme.background,
           child: InteractiveViewer(
             minScale: 0.5,
@@ -196,11 +347,15 @@ class _StudioScreenState extends State<StudioScreen> {
                 padding: const EdgeInsets.all(16),
                 child: Selector<StudioController, double>(
                   selector: (_, c) => c.activePage.aspectRatio,
-                  builder: (_, aspectRatio, __) => AspectRatio(
-                    aspectRatio: aspectRatio,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(border: Border.all(color: StudioTheme.border)),
-                      child: const DrawingCanvas(),
+                  builder: (_, aspectRatio, __) => CropMarksFrame(
+                    child: AspectRatio(
+                      aspectRatio: aspectRatio,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: StudioTheme.borderStrong),
+                        ),
+                        child: const DrawingCanvas(),
+                      ),
                     ),
                   ),
                 ),
@@ -214,32 +369,36 @@ class _StudioScreenState extends State<StudioScreen> {
             if (!hasPolyline) return const SizedBox.shrink();
             return Positioned(
               bottom: 14,
-              left: 0,
-              right: 0,
+              left: 8,
+              right: 8,
               child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: StudioTheme.panel,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: StudioTheme.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextButton(
-                        onPressed: () => controller.finishPolyline(),
-                        child: const Text('Concluir (Enter)', style: TextStyle(fontSize: 12)),
-                      ),
-                      TextButton(
-                        onPressed: () => controller.finishPolyline(closeShape: true),
-                        child: const Text('Fechar Forma', style: TextStyle(fontSize: 12)),
-                      ),
-                      TextButton(
-                        onPressed: controller.cancelPolyline,
-                        child: const Text('Cancelar (Esc)', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: StudioTheme.panel,
+                      border: Border.all(color: StudioTheme.borderStrong),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FilledButton(
+                          onPressed: () => controller.finishPolyline(),
+                          child: const Text('Concluir (Enter)'),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton(
+                          onPressed: () => controller.finishPolyline(closeShape: true),
+                          child: const Text('Fechar Forma'),
+                        ),
+                        const SizedBox(width: 6),
+                        TextButton(
+                          onPressed: controller.cancelPolyline,
+                          child: const Text('Cancelar (Esc)'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -53,80 +53,107 @@ class ToolRail extends StatelessWidget {
       builder: (_, state, __) {
         final shapeActive = _isShapeOrPoly(state.brush);
         return Container(
-          width: 48,
+          width: 52,
           decoration: const BoxDecoration(
             color: StudioTheme.panel,
             border: Border(right: BorderSide(color: StudioTheme.border)),
           ),
           child: Column(
             children: [
-              for (final (type, icon, tip) in _tools)
-                IconButton(
-                  tooltip: tip,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minHeight: 34, minWidth: 40),
-                  onPressed: () => controller.selectBrush(type),
-                  icon: Icon(
-                    icon,
-                    size: 18,
-                    color: state.brush == type
-                        ? StudioTheme.accent
-                        : StudioTheme.textSecondary,
-                  ),
-                ),
-              PopupMenuButton<BrushType>(
-                tooltip: 'Formas e Polilinha',
-                color: StudioTheme.panel,
-                onSelected: controller.selectBrush,
-                icon: Icon(
-                  Icons.category_outlined,
-                  size: 18,
-                  color: shapeActive ? StudioTheme.accent : StudioTheme.textSecondary,
-                ),
-                itemBuilder: (_) => [
-                  for (final (type, icon, label) in _shapes)
-                    PopupMenuItem(
-                      value: type,
-                      child: Row(
-                        children: [
-                          Icon(
-                            icon,
-                            size: 16,
-                            color: state.brush == type ? StudioTheme.accent : null,
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 4),
+                      for (final (type, icon, tip) in _tools)
+                        _toolButton(
+                          icon: icon,
+                          tooltip: tip,
+                          active: state.brush == type,
+                          onPressed: () => controller.selectBrush(type),
+                        ),
+                      PopupMenuButton<BrushType>(
+                        tooltip: 'Formas e Polilinha',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 44, minHeight: 38),
+                        onSelected: controller.selectBrush,
+                        icon: Container(
+                          width: 44,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: shapeActive
+                                ? StudioTheme.surfaceElevated
+                                : Colors.transparent,
+                            border: Border(
+                              left: BorderSide(
+                                color: shapeActive
+                                    ? StudioTheme.accent
+                                    : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
                           ),
-                          const SizedBox(width: 8),
-                          Text(label, style: const TextStyle(fontSize: 13)),
+                          child: Icon(
+                            Icons.category_outlined,
+                            size: 18,
+                            color: shapeActive
+                                ? StudioTheme.accent
+                                : StudioTheme.textSecondary,
+                          ),
+                        ),
+                        itemBuilder: (_) => [
+                          for (final (type, icon, label) in _shapes)
+                            PopupMenuItem(
+                              value: type,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    icon,
+                                    size: 16,
+                                    color: state.brush == type
+                                        ? StudioTheme.accent
+                                        : StudioTheme.textSecondary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(label, style: const TextStyle(fontSize: 12)),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
+                      if (shapeActive)
+                        _toolButton(
+                          icon: state.isFilled
+                              ? Icons.square
+                              : Icons.check_box_outline_blank,
+                          tooltip: state.isFilled ? 'Preenchido' : 'Contorno',
+                          active: true,
+                          onPressed: controller.toggleShapeFilled,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              const SizedBox(height: 8),
+              Tooltip(
+                message: 'Cor do pincel',
+                child: InkWell(
+                  onTap: onOpenColorPicker,
+                  borderRadius: BorderRadius.zero,
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: state.color,
+                      border: Border.all(color: StudioTheme.borderStrong, width: 1.5),
                     ),
-                ],
-              ),
-              if (shapeActive)
-                IconButton(
-                  tooltip: state.isFilled ? 'Preenchido' : 'Contorno',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minHeight: 32, minWidth: 40),
-                  onPressed: controller.toggleShapeFilled,
-                  icon: Icon(
-                    state.isFilled ? Icons.square : Icons.check_box_outline_blank,
-                    size: 16,
-                    color: StudioTheme.accent,
-                  ),
-                ),
-              const Divider(height: 10, indent: 8, endIndent: 8),
-              GestureDetector(
-                onTap: onOpenColorPicker,
-                child: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: state.color,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: StudioTheme.border, width: 2),
                   ),
                 ),
               ),
-              Expanded(
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 110,
                 child: RotatedBox(
                   quarterTurns: 3,
                   child: Slider(
@@ -141,16 +168,54 @@ class ToolRail extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  '${state.width.round()}',
-                  style: const TextStyle(fontSize: 10, color: StudioTheme.textSecondary),
+                  '${state.width.round()}px',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: StudioTheme.textSecondary,
+                    fontFeatures: StudioTheme.tabularFigures,
+                  ),
                 ),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _toolButton({
+    required IconData icon,
+    required String tooltip,
+    required bool active,
+    required VoidCallback onPressed,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.zero,
+        child: Container(
+          width: 44,
+          height: 38,
+          decoration: BoxDecoration(
+            color: active ? StudioTheme.surfaceElevated : Colors.transparent,
+            border: Border(
+              left: BorderSide(
+                color: active ? StudioTheme.accent : Colors.transparent,
+                width: 2,
+              ),
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            icon,
+            size: 18,
+            color: active ? StudioTheme.accent : StudioTheme.textSecondary,
+          ),
+        ),
+      ),
     );
   }
 }

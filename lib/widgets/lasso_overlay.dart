@@ -158,8 +158,7 @@ class _LassoOverlayState extends State<LassoOverlay> {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             decoration: BoxDecoration(
               color: StudioTheme.panel,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: StudioTheme.border),
+              border: Border.all(color: StudioTheme.borderStrong),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -178,21 +177,29 @@ class _LassoOverlayState extends State<LassoOverlay> {
   }
 
   Widget _actionBtn(IconData icon, String label, VoidCallback onTap, {bool accent = false}) {
+    final fg = accent ? StudioTheme.onAccent : StudioTheme.textPrimary;
     return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.zero,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
           color: accent ? StudioTheme.accent : StudioTheme.background,
-          borderRadius: BorderRadius.circular(3),
-          border: Border.all(color: accent ? StudioTheme.accent : StudioTheme.border),
+          border: Border.all(color: accent ? StudioTheme.accent : StudioTheme.borderStrong),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 13, color: Colors.white),
+            Icon(icon, size: 13, color: fg),
             const SizedBox(width: 4),
-            Text(label, style: const TextStyle(fontSize: 11, color: Colors.white)),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: accent ? FontWeight.w600 : FontWeight.w400,
+                color: fg,
+              ),
+            ),
           ],
         ),
       ),

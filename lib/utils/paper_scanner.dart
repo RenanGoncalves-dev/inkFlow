@@ -89,9 +89,10 @@ class _PaperScannerDialogState extends State<_PaperScannerDialog> {
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: StudioTheme.panel,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(6),
-        side: const BorderSide(color: StudioTheme.border),
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.zero,
+        side: BorderSide(color: StudioTheme.borderStrong),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420, maxHeight: 520),
@@ -158,7 +159,13 @@ class _PaperScannerDialogState extends State<_PaperScannerDialog> {
                       onChangeEnd: (_) => _reprocess(),
                     ),
                   ),
-                  Text('${_threshold.round()}', style: const TextStyle(fontSize: 12)),
+                  Text(
+                    '${_threshold.round()}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontFeatures: StudioTheme.tabularFigures,
+                    ),
+                  ),
                 ],
               ),
               Row(
@@ -172,7 +179,8 @@ class _PaperScannerDialogState extends State<_PaperScannerDialog> {
                   FilledButton(
                     style: FilledButton.styleFrom(
                       backgroundColor: StudioTheme.accent,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                      foregroundColor: StudioTheme.onAccent,
+                      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
                     ),
                     onPressed: _previewImage == null
                         ? null
