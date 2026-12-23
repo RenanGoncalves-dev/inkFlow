@@ -30,8 +30,17 @@ class _PaperScannerDialogState extends State<_PaperScannerDialog> {
   ui.Image? _previewImage;
   double _threshold = 160;
   bool _processing = false;
+  bool _returnedPreview = false;
 
   bool get _supportsCamera => Platform.isAndroid || Platform.isIOS;
+
+  @override
+  void dispose() {
+    if (!_returnedPreview) {
+      _previewImage?.dispose();
+    }
+    super.dispose();
+  }
 
   Future<void> _pickImage(ImageSource source) async {
     final picked = await _picker.pickImage(source: source);
@@ -62,11 +71,18 @@ class _PaperScannerDialogState extends State<_PaperScannerDialog> {
       completer.complete,
     );
     final uiImage = await completer.future;
-    if (!mounted) return;
+    if (!mounted) {
+      uiImage.dispose();
+      return;
+    }
+    final previous = _previewImage;
     setState(() {
       _previewImage = uiImage;
       _processing = false;
     });
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    }
   }
 
   @override
@@ -160,7 +176,10 @@ class _PaperScannerDialogState extends State<_PaperScannerDialog> {
                     ),
                     onPressed: _previewImage == null
                         ? null
-                        : () => Navigator.pop(context, _previewImage),
+                        : () {
+                            _returnedPreview = true;
+                            Navigator.pop(context, _previewImage);
+                          },
                     child: const Text('Adicionar Camada'),
                   ),
                 ],

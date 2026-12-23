@@ -1,9 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
+import '../features/canvas/core/canvas_coordinate_mapper.dart';
 import '../models/comic_models.dart';
 import '../state/studio_controller.dart';
 import '../theme/studio_theme.dart';
@@ -19,53 +19,63 @@ class DrawingCanvas extends StatefulWidget {
 }
 
 class _DrawingCanvasState extends State<DrawingCanvas> {
-  final _boundaryKey = GlobalKey();
   bool _isBusy = false;
 
-  List<Offset> _lassoPath = [];
+  List<Offset> _lassoPath = const [];
   Map<int, DrawingStroke>? _capturedStrokes;
+  Set<int>? _hiddenStrokeIndices;
   Rect? _lassoBounds;
 
-  Future<void> _handleTapTool(TapUpDetails details, StudioController controller) async {
+  Future<void> _handleTapTool(
+    TapUpDetails details,
+    CanvasCoordinateMapper mapper,
+  ) async {
+    final controller = context.read<StudioController>();
     final brush = controller.selectedBrush;
     if (brush != BrushType.eyedropper && brush != BrushType.fill) return;
-    if (_isBusy) return;
-
-    final boundary = _boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-    if (boundary == null) return;
+    if (_isBusy || !mapper.isValid) return;
 
     _isBusy = true;
+    ui.Image? image;
     try {
-      final image = await boundary.toImage(pixelRatio: 1.0);
-      final x = details.localPosition.dx.round().clamp(0, image.width - 1);
-      final y = details.localPosition.dy.round().clamp(0, image.height - 1);
+      image = await renderPageToImage(controller.activePage);
+      if (!mounted) return;
+      final pixel = mapper.screenToPagePixel(details.localPosition);
 
       if (brush == BrushType.eyedropper) {
         final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-        if (data == null) return;
-        final o = (y * image.width + x) * 4;
+        if (data == null || !mounted) return;
+        final o = (pixel.y * image.width + pixel.x) * 4;
         controller.pickColorFromEyedropper(
-          Color.fromARGB(data.getUint8(o + 3), data.getUint8(o), data.getUint8(o + 1), data.getUint8(o + 2)),
+          Color.fromARGB(
+            data.getUint8(o + 3),
+            data.getUint8(o),
+            data.getUint8(o + 1),
+            data.getUint8(o + 2),
+          ),
         );
       } else if (brush == BrushType.fill) {
         final filled = await runFloodFill(
           compositeImage: image,
           existingLayerImage: controller.activeLayer.rasterImage,
-          startX: x,
-          startY: y,
+          startX: pixel.x,
+          startY: pixel.y,
           fillColor: controller.selectedColor,
           tolerance: controller.fillTolerance,
         );
-        if (filled != null && mounted) controller.applyFloodFill(filled);
+        if (filled != null && mounted) {
+          controller.applyFloodFill(filled);
+        }
       }
     } finally {
+      image?.dispose();
       _isBusy = false;
     }
   }
 
   void _finishLasso(StudioController controller) {
     if (_lassoPath.length < 3) {
-      setState(() => _lassoPath = []);
+      setState(() => _lassoPath = const []);
       return;
     }
     final captured = <int, DrawingStroke>{};
@@ -76,125 +86,225 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       }
     }
     setState(() {
-      _lassoPath = [];
+      _lassoPath = const [];
       if (captured.isNotEmpty) {
         _capturedStrokes = captured;
+        _hiddenStrokeIndices = captured.keys.toSet();
         _lassoBounds = computeStrokesBounds(captured.values);
       }
     });
   }
 
+  void _clearLassoSelection() {
+    setState(() {
+      _capturedStrokes = null;
+      _hiddenStrokeIndices = null;
+      _lassoBounds = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final controller = context.watch<StudioController>();
-    final brush = controller.selectedBrush;
-    final isTapTool = brush == BrushType.eyedropper || brush == BrushType.fill;
-    final isPolyline = brush == BrushType.polyline;
-    final isLasso = brush == BrushType.lasso;
+    final controller = context.read<StudioController>();
 
-    return Stack(
-      children: [
-        ClipRect(
-          child: MouseRegion(
-            onHover: isPolyline ? (e) => controller.setPolylineHover(e.localPosition) : null,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapUp: isTapTool
-                  ? (d) => _handleTapTool(d, controller)
-                  : isPolyline
-                      ? (d) => controller.addPolylinePoint(d.localPosition)
-                      : null,
-              onDoubleTap: isPolyline ? () => controller.finishPolyline() : null,
-              onPanStart: (isTapTool || isPolyline)
-                  ? null
-                  : (d) => isLasso
-                      ? setState(() => _lassoPath = [d.localPosition])
-                      : controller.startStroke(d.localPosition),
-              onPanUpdate: (isTapTool || isPolyline)
-                  ? null
-                  : (d) => isLasso
-                      ? setState(() => _lassoPath = [..._lassoPath, d.localPosition])
-                      : controller.appendPoint(d.localPosition),
-              onPanEnd: (isTapTool || isPolyline)
-                  ? null
-                  : (_) => isLasso ? _finishLasso(controller) : controller.endStroke(),
-              onPanCancel: (isTapTool || isPolyline || isLasso) ? null : controller.endStroke,
-              child: RepaintBoundary(
-                key: _boundaryKey,
-                child: CustomPaint(
-                  painter: _CanvasPainter(
-                    layers: controller.layers,
-                    activeLayerId: controller.activeLayerId,
-                    currentStroke: controller.currentStroke,
-                    polylinePoints: controller.polylinePoints,
-                    polylineHover: controller.polylineHover,
-                    polylineColor: controller.selectedColor,
-                    polylineWidth: controller.strokeWidth,
-                    lassoPath: _lassoPath,
-                    hiddenStrokeIndices: _capturedStrokes?.keys.toSet(),
+    return Selector<StudioController, ({Size pageSize, BrushType brush})>(
+      selector: (_, c) => (pageSize: c.activePage.size, brush: c.selectedBrush),
+      builder: (_, canvasMeta, __) {
+        final brush = canvasMeta.brush;
+        final isTapTool = brush == BrushType.eyedropper || brush == BrushType.fill;
+        final isPolyline = brush == BrushType.polyline;
+        final isLasso = brush == BrushType.lasso;
+
+        return LayoutBuilder(
+          builder: (_, constraints) {
+            final mapper = CanvasCoordinateMapper(
+              pageSize: canvasMeta.pageSize,
+              viewportSize: constraints.biggest,
+            );
+
+            return Stack(
+              children: [
+                ClipRect(
+                  child: MouseRegion(
+                    onHover: isPolyline
+                        ? (e) => controller.setPolylineHover(mapper.screenToPage(e.localPosition))
+                        : null,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: isTapTool
+                          ? (d) => _handleTapTool(d, mapper)
+                          : isPolyline
+                              ? (d) => controller.addPolylinePoint(mapper.screenToPage(d.localPosition))
+                              : null,
+                      onDoubleTap: isPolyline ? () => controller.finishPolyline() : null,
+                      onPanStart: (isTapTool || isPolyline)
+                          ? null
+                          : (d) {
+                              final pt = mapper.screenToPage(d.localPosition);
+                              if (isLasso) {
+                                setState(() => _lassoPath = [pt]);
+                              } else {
+                                controller.startStroke(pt);
+                              }
+                            },
+                      onPanUpdate: (isTapTool || isPolyline)
+                          ? null
+                          : (d) {
+                              final pt = mapper.screenToPage(d.localPosition);
+                              if (isLasso) {
+                                setState(() => _lassoPath = [..._lassoPath, pt]);
+                              } else {
+                                controller.appendPoint(pt);
+                              }
+                            },
+                      onPanEnd: (isTapTool || isPolyline)
+                          ? null
+                          : (_) => isLasso ? _finishLasso(controller) : controller.endStroke(),
+                      onPanCancel: (isTapTool || isPolyline || isLasso)
+                          ? null
+                          : controller.endStroke,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          RepaintBoundary(
+                            child: Selector<
+                                StudioController,
+                                ({
+                                  List<DrawingLayer> layers,
+                                  String activeLayerId,
+                                  DrawingStroke? currentStroke,
+                                })>(
+                              selector: (_, c) => (
+                                layers: c.layers,
+                                activeLayerId: c.activeLayerId,
+                                currentStroke: c.currentStroke,
+                              ),
+                              builder: (_, layerState, __) => CustomPaint(
+                                painter: _ComicCanvasPainter(
+                                  mapper: mapper,
+                                  layers: layerState.layers,
+                                  activeLayerId: layerState.activeLayerId,
+                                  currentStroke: layerState.currentStroke,
+                                  hiddenStrokeIndices: _hiddenStrokeIndices,
+                                ),
+                                size: Size.infinite,
+                              ),
+                            ),
+                          ),
+                          IgnorePointer(
+                            child: Selector<
+                                StudioController,
+                                ({
+                                  List<Offset> polylinePoints,
+                                  Offset? polylineHover,
+                                  Color selectedColor,
+                                  double strokeWidth,
+                                })>(
+                              selector: (_, c) => (
+                                polylinePoints: c.polylinePoints,
+                                polylineHover: c.polylineHover,
+                                selectedColor: c.selectedColor,
+                                strokeWidth: c.strokeWidth,
+                              ),
+                              builder: (_, toolState, __) => CustomPaint(
+                                painter: _ToolOverlayPainter(
+                                  mapper: mapper,
+                                  polylinePoints: toolState.polylinePoints,
+                                  polylineHover: toolState.polylineHover,
+                                  polylineColor: toolState.selectedColor,
+                                  polylineWidth: toolState.strokeWidth,
+                                  lassoPath: _lassoPath,
+                                ),
+                                size: Size.infinite,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  size: Size.infinite,
                 ),
-              ),
-            ),
-          ),
-        ),
-        if (_capturedStrokes != null && _lassoBounds != null)
-          LassoOverlay(
-            selectedStrokes: _capturedStrokes!,
-            initialBounds: _lassoBounds!,
-            onApply: (updated) {
-              controller.applyLassoTransform(updated);
-              setState(() {
-                _capturedStrokes = null;
-                _lassoBounds = null;
-              });
-            },
-            onCancel: () => setState(() {
-              _capturedStrokes = null;
-              _lassoBounds = null;
-            }),
-          ),
-      ],
+                if (_capturedStrokes != null && _lassoBounds != null)
+                  LassoOverlay(
+                    mapper: mapper,
+                    selectedStrokes: _capturedStrokes!,
+                    initialBounds: _lassoBounds!,
+                    onApply: (updated) {
+                      controller.applyLassoTransform(updated);
+                      _clearLassoSelection();
+                    },
+                    onCancel: _clearLassoSelection,
+                  ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }
 
-class _CanvasPainter extends CustomPainter {
-  const _CanvasPainter({
+class _ComicCanvasPainter extends CustomPainter {
+  const _ComicCanvasPainter({
+    required this.mapper,
     required this.layers,
     required this.activeLayerId,
     required this.currentStroke,
-    required this.polylinePoints,
-    required this.polylineHover,
-    required this.polylineColor,
-    required this.polylineWidth,
-    required this.lassoPath,
     required this.hiddenStrokeIndices,
   });
 
+  final CanvasCoordinateMapper mapper;
   final List<DrawingLayer> layers;
   final String activeLayerId;
   final DrawingStroke? currentStroke;
-  final List<Offset> polylinePoints;
-  final Offset? polylineHover;
-  final Color polylineColor;
-  final double polylineWidth;
-  final List<Offset> lassoPath;
   final Set<int>? hiddenStrokeIndices;
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
+    mapper.applyPageToScreenTransform(canvas);
     paintComicLayers(
       canvas,
-      size,
+      mapper.pageSize,
       layers,
       activeLayerId: activeLayerId,
       currentStroke: currentStroke,
       hiddenStrokeIndices: hiddenStrokeIndices,
     );
+    canvas.restore();
+  }
 
+  @override
+  bool shouldRepaint(covariant _ComicCanvasPainter old) =>
+      old.mapper != mapper ||
+      !identical(old.layers, layers) ||
+      old.activeLayerId != activeLayerId ||
+      old.currentStroke != currentStroke ||
+      !identical(old.hiddenStrokeIndices, hiddenStrokeIndices);
+}
+
+class _ToolOverlayPainter extends CustomPainter {
+  const _ToolOverlayPainter({
+    required this.mapper,
+    required this.polylinePoints,
+    required this.polylineHover,
+    required this.polylineColor,
+    required this.polylineWidth,
+    required this.lassoPath,
+  });
+
+  final CanvasCoordinateMapper mapper;
+  final List<Offset> polylinePoints;
+  final Offset? polylineHover;
+  final Color polylineColor;
+  final double polylineWidth;
+  final List<Offset> lassoPath;
+
+  @override
+  void paint(Canvas canvas, Size size) {
     if (polylinePoints.isNotEmpty) {
+      canvas.save();
+      mapper.applyPageToScreenTransform(canvas);
       final p = Paint()
         ..color = polylineColor
         ..strokeWidth = polylineWidth
@@ -210,15 +320,20 @@ class _CanvasPainter extends CustomPainter {
           p..color = polylineColor.withValues(alpha: 0.45),
         );
       }
+      canvas.restore();
+
+      final dotPaint = Paint()..color = StudioTheme.accent;
       for (final pt in polylinePoints) {
-        canvas.drawCircle(pt, 3.5, Paint()..color = StudioTheme.accent);
+        canvas.drawCircle(mapper.pageToScreen(pt), 3.5, dotPaint);
       }
     }
 
     if (lassoPath.length >= 2) {
-      final path = Path()..moveTo(lassoPath.first.dx, lassoPath.first.dy);
+      final first = mapper.pageToScreen(lassoPath.first);
+      final path = Path()..moveTo(first.dx, first.dy);
       for (final pt in lassoPath.skip(1)) {
-        path.lineTo(pt.dx, pt.dy);
+        final screenPt = mapper.pageToScreen(pt);
+        path.lineTo(screenPt.dx, screenPt.dy);
       }
       canvas.drawPath(
         path,
@@ -231,5 +346,11 @@ class _CanvasPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _CanvasPainter old) => true;
+  bool shouldRepaint(covariant _ToolOverlayPainter old) =>
+      old.mapper != mapper ||
+      !identical(old.polylinePoints, polylinePoints) ||
+      old.polylineHover != polylineHover ||
+      old.polylineColor != polylineColor ||
+      old.polylineWidth != polylineWidth ||
+      !identical(old.lassoPath, lassoPath);
 }

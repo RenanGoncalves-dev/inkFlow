@@ -23,7 +23,6 @@ class StudioScreen extends StatefulWidget {
 class _StudioScreenState extends State<StudioScreen> {
   bool _showPages = false;
   bool _showLayers = true;
-  Size _canvasSize = const Size(400, 600);
 
   Future<void> _openColorPicker(StudioController controller) async {
     final c = await showRgbColorPicker(
@@ -31,17 +30,22 @@ class _StudioScreenState extends State<StudioScreen> {
       initialColor: controller.selectedColor,
       recentColors: controller.recentColors,
     );
-    if (c != null) controller.selectColor(c);
+    if (c != null && mounted) controller.selectColor(c);
   }
 
   Future<void> _openScanner(StudioController controller) async {
     final image = await showPaperScannerDialog(context);
-    if (image != null) controller.addScannedLayer(image);
+    if (image == null) return;
+    if (!mounted) {
+      image.dispose();
+      return;
+    }
+    controller.addScannedLayer(image);
   }
 
   @override
   Widget build(BuildContext context) {
-    final controller = context.watch<StudioController>();
+    final controller = context.read<StudioController>();
 
     return CallbackShortcuts(
       bindings: {
@@ -63,7 +67,6 @@ class _StudioScreenState extends State<StudioScreen> {
                   child: Row(
                     children: [
                       ToolRail(
-                        controller: controller,
                         onOpenColorPicker: () => _openColorPicker(controller),
                       ),
                       if (_showPages) const PagesDrawer(),
@@ -94,19 +97,34 @@ class _StudioScreenState extends State<StudioScreen> {
               active: _showPages, onTap: () => setState(() => _showPages = !_showPages)),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(controller.activePage.title,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-          ),
-          IconButton(
-            tooltip: 'Desfazer',
-            onPressed: controller.canUndo ? controller.undo : null,
-            icon: const Icon(Icons.undo, size: 18),
-          ),
-          IconButton(
-            tooltip: 'Refazer',
-            onPressed: controller.canRedo ? controller.redo : null,
-            icon: const Icon(Icons.redo, size: 18),
+            child: Selector<StudioController, ({String title, bool canUndo, bool canRedo})>(
+              selector: (_, c) => (
+                title: c.activePage.title,
+                canUndo: c.canUndo,
+                canRedo: c.canRedo,
+              ),
+              builder: (_, state, __) => Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      state.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Desfazer',
+                    onPressed: state.canUndo ? controller.undo : null,
+                    icon: const Icon(Icons.undo, size: 18),
+                  ),
+                  IconButton(
+                    tooltip: 'Refazer',
+                    onPressed: state.canRedo ? controller.redo : null,
+                    icon: const Icon(Icons.redo, size: 18),
+                  ),
+                ],
+              ),
+            ),
           ),
           IconButton(
             tooltip: 'Limpar Camada',
@@ -120,8 +138,8 @@ class _StudioScreenState extends State<StudioScreen> {
             onSelected: (v) {
               if (v == 'save') showSaveProjectDialog(context, controller);
               if (v == 'open') showOpenProjectDialog(context, controller);
-              if (v == 'png') exportActivePagePng(context, controller.activePage, canvasSize: _canvasSize);
-              if (v == 'pdf') exportComicPdf(context, controller.pages, canvasSize: _canvasSize);
+              if (v == 'png') exportActivePagePng(context, controller.activePage);
+              if (v == 'pdf') exportComicPdf(context, controller.pages);
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'save', child: Text('Salvar Projeto', style: TextStyle(fontSize: 13))),
@@ -176,53 +194,58 @@ class _StudioScreenState extends State<StudioScreen> {
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: AspectRatio(
-                  aspectRatio: 2 / 3,
-                  child: LayoutBuilder(builder: (_, constraints) {
-                    _canvasSize = constraints.biggest;
-                    return DecoratedBox(
+                child: Selector<StudioController, double>(
+                  selector: (_, c) => c.activePage.aspectRatio,
+                  builder: (_, aspectRatio, __) => AspectRatio(
+                    aspectRatio: aspectRatio,
+                    child: DecoratedBox(
                       decoration: BoxDecoration(border: Border.all(color: StudioTheme.border)),
                       child: const DrawingCanvas(),
-                    );
-                  }),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         ),
-        if (controller.polylinePoints.isNotEmpty)
-          Positioned(
-            bottom: 14,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: StudioTheme.panel,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: StudioTheme.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton(
-                      onPressed: () => controller.finishPolyline(),
-                      child: const Text('Concluir (Enter)', style: TextStyle(fontSize: 12)),
-                    ),
-                    TextButton(
-                      onPressed: () => controller.finishPolyline(closeShape: true),
-                      child: const Text('Fechar Forma', style: TextStyle(fontSize: 12)),
-                    ),
-                    TextButton(
-                      onPressed: controller.cancelPolyline,
-                      child: const Text('Cancelar (Esc)', style: TextStyle(fontSize: 12)),
-                    ),
-                  ],
+        Selector<StudioController, bool>(
+          selector: (_, c) => c.polylinePoints.isNotEmpty,
+          builder: (_, hasPolyline, __) {
+            if (!hasPolyline) return const SizedBox.shrink();
+            return Positioned(
+              bottom: 14,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: StudioTheme.panel,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: StudioTheme.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        onPressed: () => controller.finishPolyline(),
+                        child: const Text('Concluir (Enter)', style: TextStyle(fontSize: 12)),
+                      ),
+                      TextButton(
+                        onPressed: () => controller.finishPolyline(closeShape: true),
+                        child: const Text('Fechar Forma', style: TextStyle(fontSize: 12)),
+                      ),
+                      TextButton(
+                        onPressed: controller.cancelPolyline,
+                        child: const Text('Cancelar (Esc)', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
+        ),
       ],
     );
   }

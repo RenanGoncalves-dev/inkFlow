@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../features/canvas/core/page_constants.dart';
+
 enum BrushType {
   pencil,
   pen,
@@ -104,8 +106,8 @@ class ComicPage {
   const ComicPage({
     required this.id,
     required this.title,
-    this.width = 1200,
-    this.height = 1800,
+    this.width = PageConstants.defaultWidth,
+    this.height = PageConstants.defaultHeight,
     required this.layers,
     this.undoStack = const [],
     this.redoStack = const [],
@@ -118,6 +120,11 @@ class ComicPage {
   final List<DrawingLayer> layers;
   final List<List<DrawingLayer>> undoStack;
   final List<List<DrawingLayer>> redoStack;
+
+  Size get size => Size(width, height);
+  double get aspectRatio => height == 0
+      ? PageConstants.defaultWidth / PageConstants.defaultHeight
+      : width / height;
 
   ComicPage copyWith({
     String? id,

@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../core/graphics/image_lifecycle.dart';
+import '../features/canvas/core/page_constants.dart';
 import '../models/comic_models.dart';
 import 'studio_polyline_mixin.dart';
 
@@ -16,11 +18,12 @@ class StudioController extends ChangeNotifier with StudioPolylineMixin {
   int _activePageIndex = 0;
   int _pageCounter = 1;
   int _layerCounter = 2;
+  int _pagesVersion = 0;
 
   BrushType _selectedBrush = BrushType.pen;
   BrushType _lastDrawingBrush = BrushType.pen;
   Color _selectedColor = Colors.black;
-  double _strokeWidth = 4.0;
+  double _strokeWidth = PageConstants.defaultStrokeWidth;
   int _fillTolerance = 32;
   bool _isShapeFilled = false;
   DrawingStroke? _currentStroke;
@@ -31,6 +34,7 @@ class StudioController extends ChangeNotifier with StudioPolylineMixin {
   ];
 
   List<ComicPage> get pages => List.unmodifiable(_pages);
+  int get pagesVersion => _pagesVersion;
   int get activePageIndex => _activePageIndex;
   ComicPage get activePage => _pages[_activePageIndex];
   List<DrawingLayer> get layers => activePage.layers;
@@ -60,6 +64,7 @@ class StudioController extends ChangeNotifier with StudioPolylineMixin {
 
   void loadPages(List<ComicPage> loaded) {
     if (loaded.isEmpty) return;
+    final before = collectPageImages(_pages);
     _pages..clear()..addAll(loaded);
     _activeLayerByPage.clear();
     for (final p in _pages) {
@@ -67,8 +72,10 @@ class StudioController extends ChangeNotifier with StudioPolylineMixin {
     }
     _activePageIndex = 0;
     _pageCounter = _pages.length;
+    _pagesVersion++;
     clearPolylineQuietly();
     _currentStroke = null;
+    disposeOrphanedImages(before: before, after: collectPageImages(_pages));
     notifyListeners();
   }
 
@@ -77,6 +84,7 @@ class StudioController extends ChangeNotifier with StudioPolylineMixin {
     _pages.add(page);
     _activePageIndex = _pages.length - 1;
     _activeLayerByPage[page.id] = page.layers.last.id;
+    _pagesVersion++;
     notifyListeners();
   }
 
@@ -84,17 +92,27 @@ class StudioController extends ChangeNotifier with StudioPolylineMixin {
     _pageCounter++;
     final src = activePage;
     final copied = src.layers.map((l) => l.copyWith(id: 'l_${++_layerCounter}')).toList();
-    final copy = ComicPage(id: 'page_$_pageCounter', title: '${src.title} (Cópia)', layers: copied);
+    final copy = ComicPage(
+      id: 'page_$_pageCounter',
+      title: '${src.title} (Cópia)',
+      width: src.width,
+      height: src.height,
+      layers: copied,
+    );
     _pages.insert(_activePageIndex + 1, copy);
     _activePageIndex++;
     _activeLayerByPage[copy.id] = copy.layers.last.id;
+    _pagesVersion++;
     notifyListeners();
   }
 
   void deletePage(int index) {
     if (_pages.length <= 1 || index < 0 || index >= _pages.length) return;
+    final before = collectPageImages(_pages);
     _activeLayerByPage.remove(_pages.removeAt(index).id);
     if (_activePageIndex >= _pages.length) _activePageIndex = _pages.length - 1;
+    _pagesVersion++;
+    disposeOrphanedImages(before: before, after: collectPageImages(_pages));
     notifyListeners();
   }
 
@@ -116,7 +134,10 @@ class StudioController extends ChangeNotifier with StudioPolylineMixin {
     notifyListeners();
   }
 
-  void setStrokeWidth(double width) { _strokeWidth = width.clamp(1.0, 48.0); notifyListeners(); }
+  void setStrokeWidth(double width) {
+    _strokeWidth = width.clamp(PageConstants.minStrokeWidth, PageConstants.maxStrokeWidth);
+    notifyListeners();
+  }
   void setFillTolerance(int tolerance) { _fillTolerance = tolerance.clamp(0, 128); notifyListeners(); }
   void toggleShapeFilled() { _isShapeFilled = !_isShapeFilled; notifyListeners(); }
 
@@ -229,13 +250,23 @@ class StudioController extends ChangeNotifier with StudioPolylineMixin {
   }
 
   void _commitLayers(List<DrawingLayer> nextLayers) {
+    final before = collectPageImages(_pages);
     final undoList = List<List<DrawingLayer>>.from(activePage.undoStack)..add(layers);
-    if (undoList.length > 30) undoList.removeAt(0);
+    if (undoList.length > PageConstants.maxUndoSteps) undoList.removeAt(0);
     _pages[_activePageIndex] = activePage.copyWith(layers: nextLayers, undoStack: undoList, redoStack: const []);
+    disposeOrphanedImages(before: before, after: collectPageImages(_pages));
   }
 
   void _updateLayerNoUndo(String id, DrawingLayer Function(DrawingLayer) fn) {
     _pages[_activePageIndex] = activePage.copyWith(layers: layers.map((l) => l.id == id ? fn(l) : l).toList());
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    for (final image in collectPageImages(_pages)) {
+      image.dispose();
+    }
+    super.dispose();
   }
 }

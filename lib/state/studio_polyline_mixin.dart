@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import '../models/comic_models.dart';
 
 mixin StudioPolylineMixin on ChangeNotifier {
-  final List<Offset> _polylinePoints = [];
+  List<Offset> _polylinePoints = const [];
   Offset? _polylineHover;
 
-  List<Offset> get polylinePoints => List.unmodifiable(_polylinePoints);
+  List<Offset> get polylinePoints => _polylinePoints;
   Offset? get polylineHover => _polylineHover;
 
   bool get canDrawOnActiveLayer;
@@ -17,7 +17,7 @@ mixin StudioPolylineMixin on ChangeNotifier {
 
   void addPolylinePoint(Offset offset) {
     if (!canDrawOnActiveLayer) return;
-    _polylinePoints.add(offset);
+    _polylinePoints = List<Offset>.unmodifiable([..._polylinePoints, offset]);
     notifyListeners();
   }
 
@@ -41,20 +41,20 @@ mixin StudioPolylineMixin on ChangeNotifier {
       isFilled: closeShape && isShapeFilled,
       points: pts,
     );
-    _polylinePoints.clear();
+    _polylinePoints = const [];
     _polylineHover = null;
     commitStrokeToActiveLayer(stroke);
   }
 
   void cancelPolyline() {
     if (_polylinePoints.isEmpty && _polylineHover == null) return;
-    _polylinePoints.clear();
+    _polylinePoints = const [];
     _polylineHover = null;
     notifyListeners();
   }
 
   void clearPolylineQuietly() {
-    _polylinePoints.clear();
+    _polylinePoints = const [];
     _polylineHover = null;
   }
 }

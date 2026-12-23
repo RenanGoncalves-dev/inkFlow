@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../features/canvas/core/page_constants.dart';
 import '../models/comic_models.dart';
 import '../state/studio_controller.dart';
 import '../theme/studio_theme.dart';
@@ -7,11 +9,9 @@ import '../theme/studio_theme.dart';
 class ToolRail extends StatelessWidget {
   const ToolRail({
     super.key,
-    required this.controller,
     required this.onOpenColorPicker,
   });
 
-  final StudioController controller;
   final VoidCallback onOpenColorPicker;
 
   static const _tools = [
@@ -41,101 +41,116 @@ class ToolRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final shapeActive = _isShapeOrPoly(controller.selectedBrush);
-    return Container(
-      width: 48,
-      decoration: const BoxDecoration(
-        color: StudioTheme.panel,
-        border: Border(right: BorderSide(color: StudioTheme.border)),
+    final controller = context.read<StudioController>();
+    return Selector<StudioController,
+        ({BrushType brush, bool isFilled, Color color, double width})>(
+      selector: (_, c) => (
+        brush: c.selectedBrush,
+        isFilled: c.isShapeFilled,
+        color: c.selectedColor,
+        width: c.strokeWidth,
       ),
-      child: Column(
-        children: [
-          for (final (type, icon, tip) in _tools)
-            IconButton(
-              tooltip: tip,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minHeight: 34, minWidth: 40),
-              onPressed: () => controller.selectBrush(type),
-              icon: Icon(
-                icon,
-                size: 18,
-                color: controller.selectedBrush == type
-                    ? StudioTheme.accent
-                    : StudioTheme.textSecondary,
-              ),
-            ),
-          PopupMenuButton<BrushType>(
-            tooltip: 'Formas e Polilinha',
+      builder: (_, state, __) {
+        final shapeActive = _isShapeOrPoly(state.brush);
+        return Container(
+          width: 48,
+          decoration: const BoxDecoration(
             color: StudioTheme.panel,
-            onSelected: controller.selectBrush,
-            icon: Icon(
-              Icons.category_outlined,
-              size: 18,
-              color: shapeActive ? StudioTheme.accent : StudioTheme.textSecondary,
-            ),
-            itemBuilder: (_) => [
-              for (final (type, icon, label) in _shapes)
-                PopupMenuItem(
-                  value: type,
-                  child: Row(
-                    children: [
-                      Icon(
-                        icon,
-                        size: 16,
-                        color: controller.selectedBrush == type ? StudioTheme.accent : null,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(label, style: const TextStyle(fontSize: 13)),
-                    ],
+            border: Border(right: BorderSide(color: StudioTheme.border)),
+          ),
+          child: Column(
+            children: [
+              for (final (type, icon, tip) in _tools)
+                IconButton(
+                  tooltip: tip,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minHeight: 34, minWidth: 40),
+                  onPressed: () => controller.selectBrush(type),
+                  icon: Icon(
+                    icon,
+                    size: 18,
+                    color: state.brush == type
+                        ? StudioTheme.accent
+                        : StudioTheme.textSecondary,
                   ),
                 ),
+              PopupMenuButton<BrushType>(
+                tooltip: 'Formas e Polilinha',
+                color: StudioTheme.panel,
+                onSelected: controller.selectBrush,
+                icon: Icon(
+                  Icons.category_outlined,
+                  size: 18,
+                  color: shapeActive ? StudioTheme.accent : StudioTheme.textSecondary,
+                ),
+                itemBuilder: (_) => [
+                  for (final (type, icon, label) in _shapes)
+                    PopupMenuItem(
+                      value: type,
+                      child: Row(
+                        children: [
+                          Icon(
+                            icon,
+                            size: 16,
+                            color: state.brush == type ? StudioTheme.accent : null,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(label, style: const TextStyle(fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              if (shapeActive)
+                IconButton(
+                  tooltip: state.isFilled ? 'Preenchido' : 'Contorno',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minHeight: 32, minWidth: 40),
+                  onPressed: controller.toggleShapeFilled,
+                  icon: Icon(
+                    state.isFilled ? Icons.square : Icons.check_box_outline_blank,
+                    size: 16,
+                    color: StudioTheme.accent,
+                  ),
+                ),
+              const Divider(height: 10, indent: 8, endIndent: 8),
+              GestureDetector(
+                onTap: onOpenColorPicker,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: state.color,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: StudioTheme.border, width: 2),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: RotatedBox(
+                  quarterTurns: 3,
+                  child: Slider(
+                    value: state.width.clamp(
+                      PageConstants.minStrokeWidth,
+                      PageConstants.maxStrokeWidth,
+                    ),
+                    min: PageConstants.minStrokeWidth,
+                    max: PageConstants.maxStrokeWidth,
+                    onChanged: controller.setStrokeWidth,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  '${state.width.round()}',
+                  style: const TextStyle(fontSize: 10, color: StudioTheme.textSecondary),
+                ),
+              ),
             ],
           ),
-          if (shapeActive)
-            IconButton(
-              tooltip: controller.isShapeFilled ? 'Preenchido' : 'Contorno',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minHeight: 32, minWidth: 40),
-              onPressed: controller.toggleShapeFilled,
-              icon: Icon(
-                controller.isShapeFilled ? Icons.square : Icons.check_box_outline_blank,
-                size: 16,
-                color: StudioTheme.accent,
-              ),
-            ),
-          const Divider(height: 10, indent: 8, endIndent: 8),
-          GestureDetector(
-            onTap: onOpenColorPicker,
-            child: Container(
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                color: controller.selectedColor,
-                shape: BoxShape.circle,
-                border: Border.all(color: StudioTheme.border, width: 2),
-              ),
-            ),
-          ),
-          Expanded(
-            child: RotatedBox(
-              quarterTurns: 3,
-              child: Slider(
-                value: controller.strokeWidth,
-                min: 1,
-                max: 48,
-                onChanged: controller.setStrokeWidth,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text(
-              '${controller.strokeWidth.round()}',
-              style: const TextStyle(fontSize: 10, color: StudioTheme.textSecondary),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

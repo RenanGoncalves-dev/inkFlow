@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../features/canvas/core/canvas_coordinate_mapper.dart';
+import '../features/canvas/core/page_constants.dart';
 import '../models/comic_models.dart';
 import '../state/studio_controller.dart';
 import '../theme/studio_theme.dart';
@@ -140,16 +142,28 @@ Future<String> saveProjectToFile(String name, List<ComicPage> pages) async {
     });
   }
 
-  await file.writeAsString(jsonEncode({'version': 1, 'pages': encodedPages}));
+  await file.writeAsString(jsonEncode({
+    'version': PageConstants.currentProjectVersion,
+    'pages': encodedPages,
+  }));
   return file.path;
 }
 
 Future<List<ComicPage>> loadProjectFromFile(File file) async {
   final raw = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+  final version = (raw['version'] as num?)?.toInt() ?? 1;
+  final shouldMigrateLegacy = version < PageConstants.currentProjectVersion;
   final pagesJson = (raw['pages'] as List<dynamic>? ?? []);
   final pages = <ComicPage>[];
 
   for (final pMap in pagesJson.cast<Map<String, dynamic>>()) {
+    final pageWidth = (pMap['width'] as num?)?.toDouble() ?? PageConstants.defaultWidth;
+    final pageHeight = (pMap['height'] as num?)?.toDouble() ?? PageConstants.defaultHeight;
+    final pageSize = Size(pageWidth, pageHeight);
+    final widthScale = shouldMigrateLegacy
+        ? CanvasCoordinateMapper.legacyScaleFactor(pageSize)
+        : 1.0;
+
     final layers = <DrawingLayer>[];
     for (final lMap in (pMap['layers'] as List<dynamic>).cast<Map<String, dynamic>>()) {
       ui.Image? raster;
@@ -165,15 +179,23 @@ Future<List<ComicPage>> loadProjectFromFile(File file) async {
         );
         final pts = (sMap['points'] as List<dynamic>)
             .cast<Map<String, dynamic>>()
-            .map((pt) => StrokePoint(
-                  offset: Offset((pt['x'] as num).toDouble(), (pt['y'] as num).toDouble()),
-                  pressure: (pt['p'] as num?)?.toDouble() ?? 1.0,
-                ))
+            .map((pt) {
+              final rawOffset = Offset(
+                (pt['x'] as num).toDouble(),
+                (pt['y'] as num).toDouble(),
+              );
+              return StrokePoint(
+                offset: shouldMigrateLegacy
+                    ? CanvasCoordinateMapper.legacyPointToPage(rawOffset, pageSize)
+                    : rawOffset,
+                pressure: (pt['p'] as num?)?.toDouble() ?? 1.0,
+              );
+            })
             .toList();
         return DrawingStroke(
           brushType: brush,
           color: Color(sMap['color'] as int),
-          width: (sMap['width'] as num).toDouble(),
+          width: (sMap['width'] as num).toDouble() * widthScale,
           isFilled: (sMap['isFilled'] as bool?) ?? false,
           points: pts,
         );
@@ -192,8 +214,8 @@ Future<List<ComicPage>> loadProjectFromFile(File file) async {
     pages.add(ComicPage(
       id: pMap['id'] as String,
       title: pMap['title'] as String,
-      width: (pMap['width'] as num?)?.toDouble() ?? 1200,
-      height: (pMap['height'] as num?)?.toDouble() ?? 1800,
+      width: pageWidth,
+      height: pageHeight,
       layers: layers,
     ));
   }

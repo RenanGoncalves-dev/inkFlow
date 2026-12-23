@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../features/canvas/core/canvas_coordinate_mapper.dart';
 import '../models/comic_models.dart';
 import '../theme/studio_theme.dart';
 import '../utils/canvas_renderer.dart';
@@ -29,18 +30,20 @@ Rect computeStrokesBounds(Iterable<DrawingStroke> strokes) {
     }
   }
   if (!minX.isFinite) return Rect.zero;
-  return Rect.fromLTRB(minX, minY, maxX, maxY).inflate(6);
+  return Rect.fromLTRB(minX, minY, maxX, maxY).inflate(12.0);
 }
 
 class LassoOverlay extends StatefulWidget {
   const LassoOverlay({
     super.key,
+    required this.mapper,
     required this.selectedStrokes,
     required this.initialBounds,
     required this.onApply,
     required this.onCancel,
   });
 
+  final CanvasCoordinateMapper mapper;
   final Map<int, DrawingStroke> selectedStrokes;
   final Rect initialBounds;
   final ValueChanged<Map<int, DrawingStroke>> onApply;
@@ -79,13 +82,17 @@ class _LassoOverlayState extends State<LassoOverlay> {
     });
   }
 
-  void _resizeCorner(int corner, Offset delta) {
+  void _resizeCorner(int corner, Offset screenDelta) {
+    final delta = widget.mapper.screenDeltaToPageDelta(screenDelta);
+    final pageW = widget.mapper.pageSize.width;
+    final pageH = widget.mapper.pageSize.height;
+    const minSize = 24.0;
     setState(() {
       double l = _bounds.left, t = _bounds.top, r = _bounds.right, b = _bounds.bottom;
-      if (corner == 0 || corner == 2) l = (l + delta.dx).clamp(-500, r - 16);
-      if (corner == 1 || corner == 3) r = (r + delta.dx).clamp(l + 16, 4000);
-      if (corner == 0 || corner == 1) t = (t + delta.dy).clamp(-500, b - 16);
-      if (corner == 2 || corner == 3) b = (b + delta.dy).clamp(t + 16, 4000);
+      if (corner == 0 || corner == 2) l = (l + delta.dx).clamp(-pageW, r - minSize);
+      if (corner == 1 || corner == 3) r = (r + delta.dx).clamp(l + minSize, pageW * 2);
+      if (corner == 0 || corner == 1) t = (t + delta.dy).clamp(-pageH, b - minSize);
+      if (corner == 2 || corner == 3) b = (b + delta.dy).clamp(t + minSize, pageH * 2);
       _bounds = Rect.fromLTRB(l, t, r, b);
     });
   }
@@ -93,7 +100,17 @@ class _LassoOverlayState extends State<LassoOverlay> {
   @override
   Widget build(BuildContext context) {
     final transformed = _buildTransformedStrokes();
-    final corners = [_bounds.topLeft, _bounds.topRight, _bounds.bottomLeft, _bounds.bottomRight];
+    final screenBounds = widget.mapper.pageRectToScreenRect(_bounds);
+    final corners = [
+      screenBounds.topLeft,
+      screenBounds.topRight,
+      screenBounds.bottomLeft,
+      screenBounds.bottomRight,
+    ];
+    final maxToolbarLeft =
+        (widget.mapper.viewportSize.width - 220.0).clamp(8.0, double.infinity);
+    final maxToolbarTop =
+        (widget.mapper.viewportSize.height - 44.0).clamp(8.0, double.infinity);
 
     return Stack(
       clipBehavior: Clip.none,
@@ -101,15 +118,21 @@ class _LassoOverlayState extends State<LassoOverlay> {
         Positioned.fill(
           child: IgnorePointer(
             child: CustomPaint(
-              painter: _LassoPainter(strokes: transformed.values.toList(), bounds: _bounds),
+              painter: _LassoPainter(
+                mapper: widget.mapper,
+                strokes: transformed.values.toList(),
+                screenBounds: screenBounds,
+              ),
             ),
           ),
         ),
         Positioned.fromRect(
-          rect: _bounds,
+          rect: screenBounds,
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onPanUpdate: (d) => setState(() => _bounds = _bounds.shift(d.delta)),
+            onPanUpdate: (d) => setState(
+              () => _bounds = _bounds.shift(widget.mapper.screenDeltaToPageDelta(d.delta)),
+            ),
           ),
         ),
         for (int i = 0; i < 4; i++)
@@ -129,8 +152,8 @@ class _LassoOverlayState extends State<LassoOverlay> {
             ),
           ),
         Positioned(
-          left: _bounds.left.clamp(8.0, 220.0),
-          top: (_bounds.bottom + 8).clamp(8.0, 500.0),
+          left: screenBounds.left.clamp(8.0, maxToolbarLeft),
+          top: (screenBounds.bottom + 8).clamp(8.0, maxToolbarTop),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             decoration: BoxDecoration(
@@ -178,15 +201,25 @@ class _LassoOverlayState extends State<LassoOverlay> {
 }
 
 class _LassoPainter extends CustomPainter {
-  const _LassoPainter({required this.strokes, required this.bounds});
+  const _LassoPainter({
+    required this.mapper,
+    required this.strokes,
+    required this.screenBounds,
+  });
+
+  final CanvasCoordinateMapper mapper;
   final List<DrawingStroke> strokes;
-  final Rect bounds;
+  final Rect screenBounds;
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
+    mapper.applyPageToScreenTransform(canvas);
     for (final s in strokes) {
       paintStroke(canvas, s);
     }
+    canvas.restore();
+
     final paint = Paint()
       ..color = StudioTheme.accent
       ..style = PaintingStyle.stroke
@@ -205,12 +238,15 @@ class _LassoPainter extends CustomPainter {
       }
     }
 
-    drawDashed(bounds.topLeft, bounds.topRight);
-    drawDashed(bounds.topRight, bounds.bottomRight);
-    drawDashed(bounds.bottomRight, bounds.bottomLeft);
-    drawDashed(bounds.bottomLeft, bounds.topLeft);
+    drawDashed(screenBounds.topLeft, screenBounds.topRight);
+    drawDashed(screenBounds.topRight, screenBounds.bottomRight);
+    drawDashed(screenBounds.bottomRight, screenBounds.bottomLeft);
+    drawDashed(screenBounds.bottomLeft, screenBounds.topLeft);
   }
 
   @override
-  bool shouldRepaint(covariant _LassoPainter old) => old.strokes != strokes || old.bounds != bounds;
+  bool shouldRepaint(covariant _LassoPainter old) =>
+      old.mapper != mapper ||
+      old.strokes != strokes ||
+      old.screenBounds != screenBounds;
 }

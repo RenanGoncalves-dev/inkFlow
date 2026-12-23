@@ -17,35 +17,21 @@ Future<Directory> _exportsDir() async {
   return dir;
 }
 
-Future<Uint8List?> renderPageToPngBytes(
-  ComicPage page, {
-  Size referenceCanvasSize = const Size(400, 600),
-  int targetWidth = 1200,
-  int targetHeight = 1800,
-}) async {
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-
-  final sx = targetWidth / referenceCanvasSize.width;
-  final sy = targetHeight / referenceCanvasSize.height;
-  canvas.scale(sx, sy);
-
-  paintComicLayers(canvas, referenceCanvasSize, page.layers);
-  final picture = recorder.endRecording();
-  final image = await picture.toImage(targetWidth, targetHeight);
-  final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-  return byteData?.buffer.asUint8List();
+Future<Uint8List?> renderPageToPngBytes(ComicPage page) async {
+  final image = await renderPageToImage(page);
+  try {
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    return byteData?.buffer.asUint8List();
+  } finally {
+    image.dispose();
+  }
 }
 
 Future<void> exportActivePagePng(
   BuildContext context,
-  ComicPage page, {
-  Size? canvasSize,
-}) async {
-  final png = await renderPageToPngBytes(
-    page,
-    referenceCanvasSize: canvasSize ?? const Size(400, 600),
-  );
+  ComicPage page,
+) async {
+  final png = await renderPageToPngBytes(page);
   if (png == null || !context.mounted) return;
 
   final dir = await _exportsDir();
@@ -61,14 +47,12 @@ Future<void> exportActivePagePng(
 
 Future<void> exportComicPdf(
   BuildContext context,
-  List<ComicPage> pages, {
-  Size? canvasSize,
-}) async {
+  List<ComicPage> pages,
+) async {
   final doc = pw.Document();
-  final refSize = canvasSize ?? const Size(400, 600);
 
   for (final page in pages) {
-    final png = await renderPageToPngBytes(page, referenceCanvasSize: refSize);
+    final png = await renderPageToPngBytes(page);
     if (png == null) continue;
     final memImage = pw.MemoryImage(png);
     doc.addPage(
